@@ -48,6 +48,8 @@ Content & dalil preservation (CRITICAL - do not violate):
   ("artinya") right with it (either in the same "quote" block or immediately following it).
 - Never drop, shorten, paraphrase, or replace either the Arabic text or its translation.
 - Keep each dalil as its own "quote" block (or separate block); do not merge multiple dalil into one.
+- Short Arabic headings and labels (chapter markers such as "باب", Arabic chapter titles) stay in
+  Arabic; put the translation beside them instead of replacing them.
 - Never remove content that contains Arabic script or citation markers (QS., HR., ayat numbers).
 - If unsure whether something is a dalil or important explanation, keep it in full rather than
   shortening it.
@@ -95,16 +97,10 @@ function totalTextLength(items: AiItem[]): number {
   return items.reduce((sum, item) => sum + (typeof item?.text === "string" ? item.text.length : 0), 0);
 }
 
-const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g;
-
 export interface FormatResult {
   blocks: Block[];
   source: "ai" | "fallback";
   reason?: string;
-}
-
-function arabicSequences(text: string): string[] {
-  return text.match(ARABIC_RE) ?? [];
 }
 
 const stripHarakat = (text: string): string =>
@@ -121,16 +117,19 @@ const normalizeArabicLetters = (text: string): string =>
     .replace(/ء/g, "");
 
 const squash = (text: string): string =>
-  text.normalize("NFC").replace(/\u0640/g, "").replace(/\s+/g, "");
+  text.normalize("NFC").replace(INVISIBLE, "").replace(/\u0640/g, "").replace(/\s+/g, "");
+
+/** Invisible bidi/zero-width marks that ride along with copied Arabic lines. */
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
 /**
- * Remove standalone title and boilerplate lines (salam, basmalah, amma ba'du,
- * closing doa, decorative lines) that SYSTEM tells the AI to drop, so Arabic
+ * Remove standalone title and boilerplate lines (salam, basmalah, hamdalah, shalawat,
+ * "wa ba'du", closing doa, decorative lines) that SYSTEM tells the AI to drop, so Arabic
  * preservation and length checks judge actual study content instead of noise.
  */
 function stripBoilerplateLines(input: string, title: string): string {
   const cleanLine = (line: string): string =>
-    line.replace(/^[\s\p{P}\p{S}\p{Extended_Pictographic}]+/u, "").trim();
+    line.replace(INVISIBLE, "").replace(/^[\s\p{P}\p{S}\p{Extended_Pictographic}]+/u, "").trim();
   const normTitle = cleanLine(title).toLowerCase();
 
   return input
@@ -144,11 +143,14 @@ function stripBoilerplateLines(input: string, title: string): string {
       if (/^(judul|title)\s*:/i.test(cleaned)) return false;
 
       const plainAr = stripHarakat(cleaned.normalize("NFC").replace(/\u0640/g, ""));
+      // A line that carries a citation is content, never boilerplate.
       if (!/\b(?:QS|HR)\.?\b/i.test(cleaned)) {
-        if (/^(?:بسم\s+الله(?:\s+الرحم[ٰن]?\s+الرحيم)?)\s*$/u.test(plainAr)) return false;
-        if (/^(?:و?عليكم\s+)?السلام\s+عليكم/u.test(plainAr) && plainAr.length < 120) return false;
-        if (/^(?:أما|اما|و)\s*بعد(?=$|\s|\p{P})/u.test(plainAr) && plainAr.length < 40) return false;
-        if (/^(?:بارك\s+الله\s+فيكم|جزاكم\s+الله\s+خير|سبحانك\s+اللهم\s+وبحمدك)/u.test(plainAr) && plainAr.length < 180) {
+        if (/^بسم\s+الله/u.test(plainAr) && plainAr.length < 60) return false;
+        if (/السلام\s+عليكم/u.test(plainAr) && plainAr.length < 120) return false;
+        if (/^الحمد\s+لله/u.test(plainAr) && plainAr.length < 80) return false;
+        if (/^و?الصلاة\s+و\s*السلام\s+على/u.test(plainAr) && plainAr.length < 120) return false;
+        if (/^(?:أما|اما|و)?\s*بعد(?=$|\s|\p{P})/u.test(plainAr) && plainAr.length < 40) return false;
+        if (/^(?:بارك\s+الله\s+فيكم|جزاكم\s+الله\s+خير|سبحانك\s+اللهم|والله\s+أعلم|الله\s+أعلم)/u.test(plainAr) && plainAr.length < 180) {
           return false;
         }
       }
@@ -157,63 +159,82 @@ function stripBoilerplateLines(input: string, title: string): string {
     .join("\n");
 }
 
+/** Arabic letters plus harakat/marks, excluding punctuation and digits. */
+const ARABIC_LETTERS_RE =
+  /[\u0621-\u065F\u0670\u06D6-\u06ED\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g;
+
+interface ArabicLine {
+  /** Squashed word runs of this line, each at least 3 characters. */
+  runs: string[];
+  /** True when the line carries a dalil-sized amount of Arabic (not a short honorific). */
+  substantial: boolean;
+}
+
 /**
- * Every Arabic run in the input must still be present in the output. Whitespace,
- * NFC normalization, and tatweel are ignored. A small tolerance allows minor
- * model normalization without letting real dalil/ayat drops through.
+ * Arabic content grouped per line. Word runs keep a long dalil tolerant of tiny drift, while
+ * per-line coverage detects a line that vanished entirely (a dropped hadith or ayat).
+ */
+function arabicLines(text: string): ArabicLine[] {
+  const lines: ArabicLine[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const runs = (line.match(ARABIC_LETTERS_RE) ?? [])
+      .map((run) => squash(run))
+      .filter((run) => run.length >= 3);
+    if (runs.length === 0) continue;
+    lines.push({ runs, substantial: stripHarakat(runs.join("")).length >= 15 });
+  }
+  return lines;
+}
+
+/**
+ * Every Arabic run in the input must still be present in the output. Whitespace, NFC
+ * normalization, tatweel, and invisible bidi marks are ignored; harakat and letter variants
+ * get their own pass. Boilerplate lines are removed first, so a dropped greeting or basmalah
+ * is not mistaken for a dropped dalil, and a line that disappears entirely is never excused.
  */
 function allArabicPreserved(
   input: string,
   output: string,
   title: string,
 ): { ok: boolean; missing: number; total: number } {
-  const contentInput = stripBoilerplateLines(input, title);
-  const seqs = arabicSequences(contentInput).map((s) => squash(s)).filter((s) => s.length >= 3);
-  if (seqs.length === 0) return { ok: true, missing: 0, total: 0 };
+  const lines = arabicLines(stripBoilerplateLines(input, title));
+  const total = lines.reduce((sum, line) => sum + line.runs.length, 0);
+  if (total === 0) return { ok: true, missing: 0, total: 0 };
   const flat = squash(output);
-  let missing = 0;
-  for (const seq of seqs) {
-    if (!flat.includes(seq)) missing++;
-  }
-  if (missing === 0) return { ok: true, missing: 0, total: seqs.length };
-  const ratio = missing / seqs.length;
-  if (ratio <= 0.2 && missing <= 8) {
-    console.warn("AI altered minor Arabic fragments; allowing", { missing, total: seqs.length });
-    return { ok: true, missing, total: seqs.length };
-  }
 
-  // Second pass: ignore harakat differences (model sometimes normalizes them).
-  const flatNoH = stripHarakat(flat);
-  let missingNoH = 0;
-  for (const seq of seqs) {
-    if (!flatNoH.includes(stripHarakat(seq))) missingNoH++;
-  }
-  if (missingNoH === 0) {
-    console.warn("AI changed only harakat; allowing", { missing, total: seqs.length });
-    return { ok: true, missing, total: seqs.length };
-  }
-  const ratioNoH = missingNoH / seqs.length;
-  if (ratioNoH <= 0.25 && missingNoH <= 10) {
-    console.warn("AI altered minor Arabic fragments ignoring harakat; allowing", { missing: missingNoH, total: seqs.length });
-    return { ok: true, missing: missingNoH, total: seqs.length };
-  }
+  const passes: Array<{ label: string; norm: (text: string) => string; ratio: number; cap: number }> = [
+    { label: "", norm: (text) => text, ratio: 0.2, cap: 8 },
+    { label: "harakat", norm: stripHarakat, ratio: 0.25, cap: 10 },
+    { label: "letter variants", norm: normalizeArabicLetters, ratio: 0.3, cap: 15 },
+  ];
 
-  // Third pass: normalize common letter variants (alef/hamza/taa marbuta/yaa).
-  const flatNorm = normalizeArabicLetters(flat);
-  let missingNorm = 0;
-  for (const seq of seqs) {
-    if (!flatNorm.includes(normalizeArabicLetters(seq))) missingNorm++;
+  let lastMissing = total;
+  for (const pass of passes) {
+    const haystack = pass.label ? pass.norm(flat) : flat;
+    let missing = 0;
+    let droppedDalil = 0;
+    for (const line of lines) {
+      const present = line.runs.filter((run) => haystack.includes(pass.label ? pass.norm(run) : run)).length;
+      missing += line.runs.length - present;
+      // A substantial line must survive mostly intact; scattered shared words from
+      // neighbouring lines do not mean the dalil itself was kept.
+      if (line.substantial && present / line.runs.length < 0.5) droppedDalil++;
+    }
+    if (missing === 0) {
+      if (pass.label) {
+        console.warn(`AI changed Arabic only by ${pass.label}; allowing`, { total });
+      }
+      return { ok: true, missing: 0, total };
+    }
+    lastMissing = missing;
+    if (droppedDalil > 0) continue;
+    if (missing / total <= pass.ratio && missing <= pass.cap) {
+      const suffix = pass.label ? ` (${pass.label})` : "";
+      console.warn(`AI altered minor Arabic fragments${suffix}; allowing`, { missing, total });
+      return { ok: true, missing, total };
+    }
   }
-  if (missingNorm === 0) {
-    console.warn("AI changed only Arabic letter variants; allowing", { missing: missingNorm, total: seqs.length });
-    return { ok: true, missing: missingNorm, total: seqs.length };
-  }
-  const ratioNorm = missingNorm / seqs.length;
-  if (ratioNorm <= 0.3 && missingNorm <= 15) {
-    console.warn("AI altered minor Arabic fragments with normalization; allowing", { missing: missingNorm, total: seqs.length });
-    return { ok: true, missing: missingNorm, total: seqs.length };
-  }
-  return { ok: false, missing: missingNorm, total: seqs.length };
+  return { ok: false, missing: lastMissing, total };
 }
 
 const RETRY_NOTE_SHORT =
