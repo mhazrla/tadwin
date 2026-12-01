@@ -72,6 +72,7 @@ const TYPE_TAG: Record<string, string> = {
   heading_1: "h1",
   heading_2: "h2",
   heading_3: "h3",
+  heading_4: "h4",
   paragraph: "para",
   quote: "quote",
   bulleted_list_item: "bullet",
@@ -485,7 +486,7 @@ async function blockLines(
   const lines: string[] = [];
 
   if (inner.trim()) {
-    if (type === "heading_1" || type === "heading_2" || type === "heading_3") {
+    if (type === "heading_1" || type === "heading_2" || type === "heading_3" || type === "heading_4") {
       lines.push(`<b>${inner}</b>`);
     } else if (type === "bulleted_list_item") {
       lines.push(`• ${inner}`);

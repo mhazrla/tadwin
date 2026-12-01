@@ -194,8 +194,10 @@ export function richTextToHtml(items: unknown): string {
 const ALLOWED = new Set([
   "paragraph",
   "quote",
+  "heading_1",
   "heading_2",
   "heading_3",
+  "heading_4",
   "bulleted_list_item",
   "numbered_list_item",
   "divider",
@@ -206,6 +208,7 @@ function normalizeBlockText(type: string, text: string): string {
   if (type === "bulleted_list_item") return text.replace(/^[-*+•]\s+/, "").trim();
   if (type === "numbered_list_item") return text.replace(/^\d+[.)]\s+/, "").trim();
   if (type === "quote") return text.replace(/^>\s?/gm, "").trim();
+  if (type.startsWith("heading_")) return text.replace(/^#{1,6}\s+/, "").trim();
   return text;
 }
 
@@ -290,7 +293,8 @@ export function markdownToBlocks(markdown: string): Block[] {
     const heading = line.match(HEADING);
     if (heading) {
       flushAll();
-      const block = blockOf(heading[1].length <= 1 ? "heading_2" : "heading_3", heading[2]);
+      const level = heading[1].length;
+      const block = blockOf(level <= 2 ? "heading_2" : level === 3 ? "heading_3" : "heading_4", heading[2]);
       if (block) blocks.push(block);
       continue;
     }

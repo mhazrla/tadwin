@@ -125,15 +125,18 @@ back to sending the link as text.
 reference count, and a snippet of the formatted content. Buttons: **Send** (build), **Edit title**,
 **Edit material**, **Ringkas (AI)** / **Raw (tanpa AI)** toggle, and **Cancel**.
 
-In AI mode the bot turns the material into a structured study summary: explanations become bullet
-points (`bulleted_list_item`, or numbered for ordered steps), grouped under short subheadings when the
-material covers several topics, and the entry ends with a **Pelajaran Penting** section listing the
-practical takeaways. It is deliberately *not* over-compressed — only greetings, boilerplate, and obvious
-repetition are dropped.
+In AI mode the bot **reformats** the material instead of summarizing it: the author's sentences, wording,
+and order are kept, and the text is only restructured into blocks. Headings, numbering (`1)`, `●`, `▫️`),
+and bold labels that already exist in the material are reproduced with matching block types
+(`heading_2`/`heading_3`/`heading_4`, `numbered_list_item`, `bulleted_list_item`); each section heading
+gets one fitting emoji. A closing **Pelajaran Penting** section is added only when the material has no
+conclusion of its own. Only greetings, boilerplate, and literal repetition are dropped.
 
 Every dalil (ayat, hadith, athar, scholarly quote) is kept in full: the Arabic text verbatim (harakat
-included) **plus** its translation, in or right after the same quote block. The block structure of
-existing entries on the same Notion page is used as a format reference.
+included) **plus** its translation, in or right after the same quote block, shaped as a bold `📖 Hadits …`
+header, the Arabic, the italic translation, and the takhrij in bold brackets. Arabic is never
+transliterated into Latin. The block structure of existing entries on the same Notion page is used as a
+format reference.
 
 The preview header shows the actual source: `[Ringkas (AI)]`, `[Raw (tanpa AI)]`, or
 `[Fallback (AI gagal: <reason>)]` when AI output is rejected/fails (the local parser then takes over, so
