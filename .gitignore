@@ -16,6 +16,9 @@ node_modules/
 .dryrun/
 dist/
 
+# logs
+*.log
+
 # editors & backups
 *.bak
 .DS_Store

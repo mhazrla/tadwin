@@ -375,8 +375,9 @@ function judge(
 
   const outputLen = totalTextLength(items);
   const contentLen = stripBoilerplateLines(material, title).trim().length;
-  // Reject truncated or overly compressed outputs while allowing removal of true filler.
-  const minExpected = Math.max(100, Math.min(500, Math.floor(contentLen * 0.12)));
+  // Reject truncated or over-compressed outputs: the task is reformatting, so a faithful
+  // answer is close to the source length once boilerplate is gone.
+  const minExpected = Math.max(150, Math.floor(contentLen * 0.45));
   if (contentLen > 300 && outputLen < minExpected) {
     console.error("AI output too short (", outputLen, "vs", contentLen, "); falling back to local parser");
     return { ok: false, reason: "too_short" };
@@ -529,7 +530,10 @@ async function attemptAi(
 
     const content = textOf(message);
     const items = parseBlocks(content);
-    if (!items) return { items: null, reason: "ai_parse", retryable: true };
+    if (!items) {
+      console.error("AI reply is not parseable JSON", (content ?? "").slice(0, 600));
+      return { items: null, reason: "ai_parse", retryable: true };
+    }
     return { items, reason: "", retryable: false };
   } catch (error) {
     console.error("AI request failed", error);

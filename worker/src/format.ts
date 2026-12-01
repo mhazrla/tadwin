@@ -171,15 +171,73 @@ export function toBlock(item: AiItem): Block | null {
   return blockOf(item.type ?? "paragraph", item.text ?? "");
 }
 
-function tryParseBlocksJson(raw: string): AiItem[] | null {
+/** Escape raw newlines/tabs that models sometimes emit inside JSON strings. */
+function escapeControlChars(text: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = false;
+      out += ch;
+      continue;
+    }
+    if (ch === "\n") {
+      out += "\\n";
+      continue;
+    }
+    if (ch === "\r") {
+      out += "\\r";
+      continue;
+    }
+    if (ch === "\t") {
+      out += "\\t";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function readBlocks(text: string): AiItem[] | null {
   try {
-    const data = JSON.parse(raw) as { blocks?: unknown };
-    return data && typeof data === "object" && Array.isArray(data.blocks)
-      ? (data.blocks as AiItem[])
+    const data = JSON.parse(text) as { blocks?: unknown } | unknown[];
+    if (Array.isArray(data)) return data as AiItem[];
+    return data && typeof data === "object" && Array.isArray((data as { blocks?: unknown }).blocks)
+      ? ((data as { blocks: AiItem[] }).blocks)
       : null;
   } catch {
     return null;
   }
+}
+
+function tryParseBlocksJson(raw: string): AiItem[] | null {
+  const direct = readBlocks(raw) ?? readBlocks(escapeControlChars(raw));
+  if (direct) return direct;
+
+  // A truncated reply still holds every complete block: keep them and close the containers.
+  const lastClose = raw.lastIndexOf("}");
+  if (lastClose > 0) {
+    const closed = raw.slice(0, lastClose + 1) + "]}";
+    const salvaged = readBlocks(closed) ?? readBlocks(escapeControlChars(closed));
+    if (salvaged && salvaged.length) return salvaged;
+  }
+  return null;
 }
 
 /** Extract the blocks array from an AI reply that may be wrapped in code fences. */
