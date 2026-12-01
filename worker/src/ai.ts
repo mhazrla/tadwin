@@ -199,17 +199,28 @@ interface ArabicLine {
 }
 
 /**
+ * Honorifics that carry no dalil content and that the model may legitimately drop or move
+ * ("رضي الله عنه", "رحمه الله", "صلى الله عليه وسلم", "تعالى"). Removed before comparison so
+ * a faithful summary is not rejected just because it trimmed these.
+ */
+const HONORIFIC_RE =
+  /(?:رضي|رحم|حفظ|بارك)\s+الله\s+عن(?:ه|ها|هم|هما|هن)|(?:صلى|صلي)\s+الله\s+عليه\s+و\s*سلم|علي(?:ه|ها|هم|هما)\s+السلام|تعالى/g;
+
+/**
  * Arabic content grouped per line. Word runs keep a long dalil tolerant of tiny drift, while
- * per-line coverage detects a line that vanished entirely (a dropped hadith or ayat).
+ * per-line coverage detects a line that vanished entirely (a dropped hadith or ayat). Runs are
+ * harakat-free so a normalized vowel is not treated as a change, and honorifics are dropped so
+ * their removal cannot mask or fake a dalil drop.
  */
 function arabicLines(text: string): ArabicLine[] {
   const lines: ArabicLine[] = [];
   for (const line of text.split(/\r?\n/)) {
-    const runs = (line.match(ARABIC_LETTERS_RE) ?? [])
+    const plain = stripHarakat(line.normalize("NFC").replace(/\u0640/g, "")).replace(HONORIFIC_RE, " ");
+    const runs = (plain.match(ARABIC_LETTERS_RE) ?? [])
       .map((run) => squash(run))
       .filter((run) => run.length >= 3);
     if (runs.length === 0) continue;
-    lines.push({ runs, substantial: stripHarakat(runs.join("")).length >= 15 });
+    lines.push({ runs, substantial: runs.join("").length >= 15 });
   }
   return lines;
 }
@@ -224,25 +235,30 @@ function allArabicPreserved(
   input: string,
   output: string,
   title: string,
-): { ok: boolean; missing: number; total: number } {
+): { ok: boolean; missing: number; total: number; sample?: string[] } {
   const lines = arabicLines(stripBoilerplateLines(input, title));
   const total = lines.reduce((sum, line) => sum + line.runs.length, 0);
   if (total === 0) return { ok: true, missing: 0, total: 0 };
-  const flat = squash(output);
+  const flat = squash(stripHarakat(output));
 
   const passes: Array<{ label: string; norm: (text: string) => string; ratio: number; cap: number }> = [
     { label: "", norm: (text) => text, ratio: 0.15, cap: 6 },
-    { label: "harakat", norm: stripHarakat, ratio: 0.2, cap: 8 },
     { label: "letter variants", norm: normalizeArabicLetters, ratio: 0.25, cap: 10 },
   ];
 
   let lastMissing = total;
+  let lastSample: string[] = [];
   for (const pass of passes) {
     const haystack = pass.label ? pass.norm(flat) : flat;
     let missing = 0;
     let droppedDalil = 0;
+    const sample: string[] = [];
     for (const line of lines) {
-      const present = line.runs.filter((run) => haystack.includes(pass.label ? pass.norm(run) : run)).length;
+      let present = 0;
+      for (const run of line.runs) {
+        if (haystack.includes(pass.label ? pass.norm(run) : run)) present++;
+        else if (sample.length < 12) sample.push(run);
+      }
       missing += line.runs.length - present;
       // A substantial line must survive mostly intact; scattered shared words from
       // neighbouring lines do not mean the dalil itself was kept.
@@ -255,14 +271,17 @@ function allArabicPreserved(
       return { ok: true, missing: 0, total };
     }
     lastMissing = missing;
+    lastSample = sample;
     if (droppedDalil > 0) continue;
-    if (missing / total <= pass.ratio && missing <= pass.cap) {
+    // The allowance scales with the material; a dropped dalil is caught per line, above.
+    const allowance = Math.max(pass.cap, Math.floor(total * pass.ratio));
+    if (missing <= allowance) {
       const suffix = pass.label ? ` (${pass.label})` : "";
       console.warn(`AI altered minor Arabic fragments${suffix}; allowing`, { missing, total });
       return { ok: true, missing, total };
     }
   }
-  return { ok: false, missing: lastMissing, total };
+  return { ok: false, missing: lastMissing, total, sample: lastSample };
 }
 
 const RETRY_NOTE_SHORT =
