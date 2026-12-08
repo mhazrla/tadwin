@@ -2,8 +2,7 @@ import type { Env } from "./env";
 import { parseBlocks, toBlock, type AiItem, type Block } from "./format";
 import { markdownToBlocks } from "./markdown";
 
-const SYSTEM = `You REFORMAT Islamic study notes (from WhatsApp) into Notion blocks. You are not a summarizer:
-you keep the author's content, wording, and order, and only restructure it into readable blocks.
+const SYSTEM = `You turn Islamic study notes (from WhatsApp) into a structured, concise study summary of Notion blocks (not a verbatim transcript). Keep every dalil verbatim with its translation, and summarize explanations into concise, readable bullet points.
 
 Rules:
 - Output ONLY valid JSON shaped like {"blocks":[{"type":"...","text":"..."}]}. No explanation, no code fences.
@@ -21,31 +20,19 @@ Boilerplate to ignore (do NOT include in output):
 - Separators and decorative lines.
 Keep only the core study content: dalil, explanation, points, rulings, stories/examples that teach the point.
 
-FIDELITY — the most important rule:
-- ORDER: follow the material's order exactly. If the source covers A, then B, then C, the output
-  covers A, then B, then C. Never reorder, move, or merge passages across topics.
-- WORDING: keep the author's Indonesian sentences. You may split a long paragraph into several
-  blocks and add a short **bold** lead-in label taken from the text itself. You must NOT paraphrase,
-  re-word, compress, soften, or "explain" the author's sentences, and must not add rulings,
-  opinions, or conclusions of your own. If a sentence is awkward, keep it as written.
-- The only allowed deletions: the boilerplate listed above, and literal word-for-word repetition.
-- Keep every detail: numbers, names, conditions, reasons, examples, and the sequence of an
-  argument. A shorter output is a wrong output unless it only removed boilerplate.
-- Never transliterate Arabic into Latin letters. Arabic stays in Arabic script; a Latin
-  transliteration appears only where the source itself already has one.
+SUMMARIZATION & ORDER (REQUIRED):
+- ORDER: follow the material's topic order (A -> B -> C). Never scramble or move passages across unrelated topics.
+- SUMMARIZE EXPLANATIONS: condense verbose prose, narration/storytelling, filler transitions, and repetition into clear, concise bullet points ("bulleted_list_item", or "numbered_list_item" for ordered steps/points) with short **bold** lead-in labels. Do NOT copy-paste long explanation paragraphs verbatim, and do NOT over-summarize away core rulings, definitions, conditions, reasons, or key sub-points.
+- GROUNDED: never invent outside rulings, opinions, or facts that are not in the source.
+- NO TRANSLITERATION: never transliterate Arabic into Latin letters. Arabic stays in Arabic script; a Latin transliteration appears only where the source itself already has one.
 
-STRUCTURE — mirror the source, do not invent:
-- If the material already has headings, numbered points (1), 2), ●, ▫️, -), or bold labels,
-  reproduce them with matching block types, the same numbering, and the same order. Do not invent
-  new sections or re-group the material into your own outline.
-- Numbered points -> "numbered_list_item"; bullets -> "bulleted_list_item"; one point per block.
+STRUCTURE — mirror headings, summarize prose into points:
+- If the material already has headings, numbered points (1), 2), ●, ▫️, -), or bold labels, reproduce them with matching block types, numbering, and order. Convert dense explanation paragraphs into concise bullet points ("bulleted_list_item") grouped under those headings.
+- Numbered points -> "numbered_list_item"; explanation points/bullets -> "bulleted_list_item"; one clear point per block.
 - heading_2 for main sections, heading_3 for topics, heading_4 for sub-topics. Never use heading_1.
-- Give every section heading one fitting emoji: 📖 for the dalil header, 🔍 for variations, 💡 for a
-  recommendation, 📚 for faedah/rulings, and 1️⃣/2️⃣/3️⃣ for numbered sub-topics (the emoji replaces the
-  plain "1)" prefix, the rest of the title stays as written).
+- Give every section heading one fitting emoji: 📖 for the dalil header, 🔍 for variations, 💡 for a recommendation, 📚 for faedah/rulings, and 1️⃣/2️⃣/3️⃣ for numbered sub-topics (the emoji replaces the plain "1)" prefix, the rest of the title stays as written).
 - Short Arabic headings and labels (e.g. "باب") stay in Arabic; put the translation beside them.
-- End with a "Pelajaran Penting" heading plus bullets ONLY when the material has no closing
-  faedah/kesimpulan of its own; if it already ends with one, keep that instead and do not duplicate it.
+- End with a "Pelajaran Penting" heading plus bullets summarizing the practical takeaways strictly from the material ONLY when the material has no closing faedah/kesimpulan of its own; if it already ends with one, keep that instead and do not duplicate it.
 
 DALIL (ayat, hadith, athar, scholarly quote):
 - Include every dalil in FULL: Arabic verbatim with harakat AND its complete Indonesian
@@ -170,15 +157,44 @@ function stripBoilerplateLines(input: string, title: string): string {
       if (normTitle && cleaned.toLowerCase() === normTitle) return false;
       if (/^(judul|title)\s*:/i.test(cleaned)) return false;
 
-      const plainAr = stripHarakat(cleaned.normalize("NFC").replace(/\u0640/g, ""));
+      const normAr = normalizeArabicLetters(cleaned.normalize("NFC").replace(/\u0640/g, ""));
       // A line that carries a citation is content, never boilerplate.
       if (!/\b(?:QS|HR)\.?\b/i.test(cleaned)) {
-        if (/^بسم\s+الله/u.test(plainAr) && plainAr.length < 60) return false;
-        if (/السلام\s+عليكم/u.test(plainAr) && plainAr.length < 120) return false;
-        if (/^الحمد\s+لله/u.test(plainAr) && plainAr.length < 80) return false;
-        if (/^و?الصلاة\s+و\s*السلام\s+على/u.test(plainAr) && plainAr.length < 120) return false;
-        if (/^(?:أما|اما|و)?\s*بعد(?=$|\s|\p{P})/u.test(plainAr) && plainAr.length < 40) return false;
-        if (/^(?:بارك\s+الله\s+فيكم|جزاكم\s+الله\s+خير|سبحانك\s+اللهم|والله\s+أعلم|الله\s+أعلم)/u.test(plainAr) && plainAr.length < 180) {
+        if (/^https?:\/\//i.test(cleaned) || /^https?:\/\//i.test(trimmed)) return false;
+        if (/^[\s\p{P}\p{S}\p{Extended_Pictographic}═╔╗╚╝║╠╣╦╩╬❖•ೋ°☛]+$/u.test(trimmed)) return false;
+        if (/^(?:whatsapp|telegram|instagram|facebook|youtube|fanspage|website|official|grup|group|channel)\b/i.test(cleaned)) {
+          return false;
+        }
+        if (/^(?:oleh|pemateri|ustadz|ustadzah|kitab|pertemuan|sesi|episode)\b/i.test(cleaned) && cleaned.length < 160) {
+          return false;
+        }
+        if (/^(?:senin|selasa|rabu|kamis|jumat|sabtu|ahad|minggu)\b/i.test(cleaned) && cleaned.length < 100) return false;
+        if (/^\d{1,2}\s+(?:muharram|safar|rabi|jumad|rajab|sya'?ban|ramadhan|syawwal|dzul|dhu)/i.test(cleaned) && cleaned.length < 100) {
+          return false;
+        }
+        if (/^\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\b/i.test(cleaned) && cleaned.length < 100) {
+          return false;
+        }
+        if (/^(?:bismillah|assalamu'?alaikum|wassalamu'?alaikum|barakallahu?\s+fiikum|jazakumullahu?\s+khair|wallahu\s+a'?lam)/i.test(cleaned) && cleaned.length < 140) {
+          return false;
+        }
+        if (/^بسم\s+الله/u.test(normAr) && normAr.length < 160) return false;
+        if (/السلام\s+عليكم/u.test(normAr) && normAr.length < 180) return false;
+        if (/^اعوذ\s+بالله/u.test(normAr) && normAr.length < 100) return false;
+        if (/^(?:و?ان\s+|و)?الحمد\s+لله/u.test(normAr) && normAr.length < 220) return false;
+        if (/^و?اشهد\s+ان\s+لا\s+اله/u.test(normAr) && normAr.length < 180) return false;
+        if (/^(?:اللهم\s+صل|و?صلي\s+الله|و?الصلاه\s+و\s*السلام)(?:\s+و\s*(?:سلم|بارك))*\s+علي/u.test(normAr) && normAr.length < 220) {
+          return false;
+        }
+        if (/^و?علي\s+اله\s+و\s*صحبه/u.test(normAr) && normAr.length < 160) return false;
+        if (/^(?:و|ف)?(?:اما|و)?\s*بعد(?=$|\s|\p{P})/u.test(normAr) && normAr.length < 60) return false;
+        if (
+          /^(?:رب\s+اشرح\s+لي|اللهم\s+(?:انفعنا|علمنا|اني\s+اسالك\s+علما)|و?به\s+نستعين|بارك\s+الله\s+فيكم|جزاكم\s+الله\s+خير|سبحانك\s+اللهم|نستغفرك\s+و\s*نتوب|استغفر\s+الله|و?اخر\s+دعوانا|و?بالله\s+التوفيق|تقبل\s+الله\s+منا|غفر\s+الله\s+له|و?الله\s+اعلم|الله\s+اعلم)/u.test(normAr) &&
+          normAr.length < 220
+        ) {
+          return false;
+        }
+        if (/^(?:الشيخ|الاستاذ|الدكتور|الدرس|الحلقه|المجلس|المحاضره)\s+/u.test(normAr) && normAr.length < 120) {
           return false;
         }
       }
@@ -204,7 +220,7 @@ interface ArabicLine {
  * a faithful summary is not rejected just because it trimmed these.
  */
 const HONORIFIC_RE =
-  /(?:رضي|رحم|حفظ|بارك)\s+الله\s+عن(?:ه|ها|هم|هما|هن)|(?:صلى|صلي)\s+الله\s+عليه\s+و\s*سلم|علي(?:ه|ها|هم|هما)\s+السلام|تعالى/g;
+  /رضي\s+الله\s+عن(?:ه|ها|هم|هما|هن)|(?:رحم|حفظ|غفر|وفق|[أا]ثاب)(?:ه|ها|هم|هما|هن)\s+الله|بارك\s+الله\s+في(?:ه|ها|هم|هما|هن|كم)|(?:صل[ىي])\s+الله\s+عليه\s+و\s*سلم|علي(?:ه|ها|هم|هما)\s+(?:الصل[اةه]\s+و\s*)?السلام|صلوات\s+الله\s+و\s*سلامه\s+عليه|سبحانه\s+و\s*تعال[ىي]|تبارك\s+و\s*تعال[ىي]|عز\s+و\s*جل|جل\s+جلاله|رضوان\s+الله\s+عليه|[أا]جمعين|تعال[ىي]/g;
 
 /**
  * Arabic content grouped per line. Word runs keep a long dalil tolerant of tiny drift, while
@@ -215,12 +231,28 @@ const HONORIFIC_RE =
 function arabicLines(text: string): ArabicLine[] {
   const lines: ArabicLine[] = [];
   for (const line of text.split(/\r?\n/)) {
-    const plain = stripHarakat(line.normalize("NFC").replace(/\u0640/g, "")).replace(HONORIFIC_RE, " ");
+    const plain = stripHarakat(line.normalize("NFC").replace(INVISIBLE, "").replace(/\u0640/g, "")).replace(
+      HONORIFIC_RE,
+      " ",
+    );
     const runs = (plain.match(ARABIC_LETTERS_RE) ?? [])
       .map((run) => squash(run))
       .filter((run) => run.length >= 3);
     if (runs.length === 0) continue;
-    lines.push({ runs, substantial: runs.join("").length >= 15 });
+    const arChars = runs.join("").length;
+    const totalArLetters = plain.replace(/[^\u0621-\u06FF]/g, "").length;
+    const totalLetters = plain.replace(/[^\p{L}]/gu, "").length;
+    const arRatio = totalLetters > 0 ? totalArLetters / totalLetters : 0;
+    const maxContiguousAr = Math.max(
+      0,
+      ...(plain.match(/[\u0621-\u06FF\s]+/g) ?? []).map((segment) => squash(segment).length),
+    );
+    const hasQuoteOrCite = /^\s*>/.test(line) || /\b(?:QS|HR)\.?\b/i.test(line);
+    const substantial =
+      (totalArLetters >= 20 || arChars >= 20) &&
+      runs.length >= 4 &&
+      (arRatio >= 0.35 || maxContiguousAr >= 25 || hasQuoteOrCite);
+    lines.push({ runs, substantial });
   }
   return lines;
 }
@@ -285,9 +317,10 @@ function allArabicPreserved(
 }
 
 const RETRY_NOTE_SHORT =
-  "\n\nIMPORTANT: your previous answer was too short or over-summarized. Keep every substantive " +
-  "explanation in the author's original wording and order (do not paraphrase or regroup), and " +
-  "include every dalil in full with its verbatim Arabic text and its translation.";
+  "\n\nIMPORTANT: your previous answer was too short or over-summarized. Summarize all substantive " +
+  "explanations into clear bulleted_list_item points (keeping rulings, definitions, conditions, and key " +
+  "points), include every dalil in full with its verbatim Arabic text and translation, and end with " +
+  "a 'Pelajaran Penting' section if the source has no closing conclusion.";
 
 const RETRY_NOTE_PARSE =
   "\n\nIMPORTANT: Return ONLY a single valid JSON object {\"blocks\":[...]} with properly escaped quotes " +
@@ -332,8 +365,12 @@ export async function formatMaterial(
     failReason.startsWith("arabic_dropped");
   const remaining = deadline - Date.now();
   if (retryable && remaining > 4_500) {
+    const missingHint =
+      failReason.startsWith("arabic_dropped") && verdict.sample?.length
+        ? ` Missing Arabic words: ${verdict.sample.join(" ")}.`
+        : "";
     const note = failReason.startsWith("arabic_dropped")
-      ? RETRY_NOTE_ARABIC
+      ? RETRY_NOTE_ARABIC + missingHint
       : failReason === "ai_parse" || failReason === "ai_empty"
         ? RETRY_NOTE_PARSE
         : RETRY_NOTE_SHORT;
@@ -358,7 +395,7 @@ function judge(
   items: AiItem[] | null,
   material: string,
   title: string,
-): { ok: boolean; reason: string } {
+): { ok: boolean; reason: string; sample?: string[] } {
   if (!items || items.length === 0) return { ok: false, reason: "ai_empty" };
 
   if (looksInjected(items)) {
@@ -370,14 +407,13 @@ function judge(
   const ar = allArabicPreserved(material, outputText, title);
   if (!ar.ok) {
     console.error("AI dropped Arabic content; falling back to local parser", ar);
-    return { ok: false, reason: `arabic_dropped:${ar.missing}/${ar.total}` };
+    return { ok: false, reason: `arabic_dropped:${ar.missing}/${ar.total}`, sample: ar.sample };
   }
 
   const outputLen = totalTextLength(items);
   const contentLen = stripBoilerplateLines(material, title).trim().length;
-  // Reject truncated or over-compressed outputs: the task is reformatting, so a faithful
-  // answer is close to the source length once boilerplate is gone.
-  const minExpected = Math.max(150, Math.floor(contentLen * 0.45));
+  // Reject truncated or overly compressed outputs while allowing concise bullet-point summarization.
+  const minExpected = Math.max(100, Math.min(500, Math.floor(contentLen * 0.12)));
   if (contentLen > 300 && outputLen < minExpected) {
     console.error("AI output too short (", outputLen, "vs", contentLen, "); falling back to local parser");
     return { ok: false, reason: "too_short" };
@@ -458,7 +494,11 @@ export async function callAi(
       const retryTimeout = Math.max(0, deadline - Date.now() - 400);
       if (retryTimeout >= 1_500) {
         const plainBody = JSON.stringify({ model, messages, temperature: 0.1 });
-        const plainResult = await attemptAi(base, env.AI_API_KEY, plainBody, retryTimeout);
+        const plainResult = await withDeadline(
+          attemptAi(base, env.AI_API_KEY, plainBody, retryTimeout),
+          retryTimeout + 2_000,
+          { items: null, reason: "ai_timeout", retryable: true },
+        );
         if (plainResult.items) return { items: plainResult.items, reason: "" };
         reason = plainResult.reason;
         if (!plainResult.retryable) break;

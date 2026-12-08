@@ -125,12 +125,12 @@ back to sending the link as text.
 reference count, and a snippet of the formatted content. Buttons: **Send** (build), **Edit title**,
 **Edit material**, **Ringkas (AI)** / **Raw (tanpa AI)** toggle, and **Cancel**.
 
-In AI mode the bot **reformats** the material instead of summarizing it: the author's sentences, wording,
-and order are kept, and the text is only restructured into blocks. Headings, numbering (`1)`, `●`, `▫️`),
-and bold labels that already exist in the material are reproduced with matching block types
-(`heading_2`/`heading_3`/`heading_4`, `numbered_list_item`, `bulleted_list_item`); each section heading
-gets one fitting emoji. A closing **Pelajaran Penting** section is added only when the material has no
-conclusion of its own. Only greetings, boilerplate, and literal repetition are dropped.
+In AI mode the bot turns the material into a structured, concise study summary in the original topic
+order: verbose prose, narration, and repetition are condensed into clear bullet points
+(`bulleted_list_item`, or `numbered_list_item` for ordered steps), grouped under matching headings
+(`heading_2`/`heading_3`/`heading_4`) with one fitting emoji per section heading. A closing
+**Pelajaran Penting** section is added when the material has no conclusion of its own. Greetings,
+boilerplate, and literal repetition are dropped without dropping core rulings or conditions.
 
 Every dalil (ayat, hadith, athar, scholarly quote) is kept in full: the Arabic text verbatim (harakat
 included) **plus** its translation, in or right after the same quote block, shaped as a bold `📖 Hadits …`

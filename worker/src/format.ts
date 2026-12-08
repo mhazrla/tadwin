@@ -233,7 +233,8 @@ function tryParseBlocksJson(raw: string): AiItem[] | null {
   // A truncated reply still holds every complete block: keep them and close the containers.
   const lastClose = raw.lastIndexOf("}");
   if (lastClose > 0) {
-    const closed = raw.slice(0, lastClose + 1) + "]}";
+    const suffix = raw.trimStart().startsWith("[") ? "]" : "]}";
+    const closed = raw.slice(0, lastClose + 1) + suffix;
     const salvaged = readBlocks(closed) ?? readBlocks(escapeControlChars(closed));
     if (salvaged && salvaged.length) return salvaged;
   }

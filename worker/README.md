@@ -73,20 +73,21 @@ to text/code.
 `/done` shows a preview (title, material, audio/image, block summary, format reference, snippet).
 Buttons: **Send**, **Edit title**, **Edit material**, **Ringkas (AI)/Raw (tanpa AI)**, **Cancel**.
 
-AI mode **reformats** rather than summarizes: the author's sentences, wording, and order are preserved
-and only the block structure is imposed. Headings, numbering (`1)`, `●`, `▫️`), and bold labels already in
-the material are reproduced with matching block types (`heading_2`/`heading_3`/`heading_4`,
-`numbered_list_item`, `bulleted_list_item`); each section heading gets one fitting emoji. A closing
-**Pelajaran Penting** section is added only when the material has no conclusion of its own. Greetings and
-boilerplate are dropped; substantive detail is kept. Arabic is never transliterated into Latin.
+AI mode produces a structured, concise study summary in the original topic order rather than a
+verbatim transcript: verbose explanations, narration, and repetition are condensed into clear
+`bulleted_list_item` points (or `numbered_list_item` for ordered steps) grouped under matching
+`heading_2`/`heading_3`/`heading_4` headings, with one fitting emoji per section heading. A closing
+**Pelajaran Penting** section is added when the material has no conclusion of its own. Greetings and
+boilerplate are dropped while core rulings, definitions, and conditions stay intact. Arabic is never
+transliterated into Latin.
 
 Dalil (ayat, hadith, athar, scholarly quote) are kept in full — Arabic verbatim including harakat
 **and** its translation, in or right after the same `quote` block, shaped as a bold `📖 Hadits …` header,
 the Arabic, the italic translation, and the takhrij in bold brackets. The Arabic preservation guard
-strips boilerplate lines first and judges Arabic per line: a substantial line (≥15 letters) must keep at
-least half of its word runs, so a dropped hadith or ayat is never excused as minor drift. Existing toggle
-entries on the page are used as a format reference; a page without any still works (default structure,
-no hard block).
+strips boilerplate lines and honorifics first and judges Arabic per line: a substantial line (≥15 letters)
+must keep at least half of its word runs, so a dropped hadith or ayat is never excused as minor drift.
+Existing toggle entries on the page are used as a format reference; a page without any still works
+(default structure, no hard block).
 
 Header shows `[Ringkas (AI)]`, `[Raw (tanpa AI)]`, or `[Fallback (AI gagal: ...)]`. Check AI with
 `GET /aistatus/<WEBHOOK_SECRET>`. The previewed blocks are stored in the session and reused by
